@@ -11,7 +11,9 @@
         "FLEET_STREAM_SIGNING_SECRET",
         "SESSION_SIGNING_SECRET",
         "NEXT_PUBLIC_NODE_ENV",
-        "NEXT_PUBLIC_FLEET_API_BASE_URL"
+        "NEXT_PUBLIC_FLEET_API_BASE_URL",
+        "VERCEL_GIT_COMMIT_SHA",
+        "VERCEL_URL"
       ]
     },
     "dev": {

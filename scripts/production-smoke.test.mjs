@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { profile, verifyDeployment } from "./production-smoke.mjs";
 
@@ -6,6 +7,12 @@ const revision = "a".repeat(40);
 const deployment = "https://fleet-dashboard-fixture-perrysmithmoss-projects.vercel.app";
 const hostname = new URL(deployment).hostname;
 const healthBody = "{\"success\":true,\"data\":{\"status\":\"UP\"}}";
+
+test("web release headers participate in the build cache key", () => {
+  const config = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8"));
+  assert.ok(config.tasks.build.env.includes("VERCEL_GIT_COMMIT_SHA"));
+  assert.ok(config.tasks.build.env.includes("VERCEL_URL"));
+});
 
 function responses(overrides = {}) {
   return async (url, options) => {
