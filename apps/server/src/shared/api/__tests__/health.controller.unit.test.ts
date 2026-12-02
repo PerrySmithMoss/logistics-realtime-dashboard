@@ -13,6 +13,11 @@ import { Request } from "express";
 import { HealthController } from "../health.controller";
 
 describe("HealthController", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
   const setup = (
     overrides: {
       req?: Partial<Request>;
@@ -57,6 +62,8 @@ describe("HealthController", () => {
 
   describe("ready", () => {
     it("should return 200 when all systems are go", async () => {
+      const revision = "a".repeat(40);
+      vi.stubEnv("APP_REVISION", revision);
       const { controller, mockReq, mockRes } = setup({
         lifecycleState: AppState.READY,
         isHydrated: true,
@@ -65,6 +72,8 @@ describe("HealthController", () => {
       await controller.ready(mockReq, mockRes);
 
       expect(mockRes.status).toHaveBeenCalledWith(200);
+      expect(mockRes.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+      expect(mockRes.setHeader).toHaveBeenCalledWith("X-App-Revision", revision);
       expect(vi.mocked(mockRes.json).mock.calls[0][0].data.status).toBe("UP");
     });
 

@@ -39,8 +39,8 @@ export class HealthController extends BaseController implements IHealthControlle
     }
 
     const revision = process.env.APP_REVISION;
-    res.set("Cache-Control", "no-store");
-    if (revision && /^[a-f0-9]{40}$/.test(revision)) res.set("X-App-Revision", revision);
+    res.setHeader("Cache-Control", "no-store");
+    if (revision && /^[a-f0-9]{40}$/.test(revision)) res.setHeader("X-App-Revision", revision);
     return this.ok(req, res, {
       status: "UP",
       uptime: Math.floor(process.uptime()),
