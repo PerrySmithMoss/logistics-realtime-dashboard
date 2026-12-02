@@ -71,16 +71,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --platform linux/amd64 --target runner -t fleet-api-test -f apps/server/Dockerfile .
+      - run: docker build --platform linux/amd64 --target runner --build-arg APP_REVISION="$GITHUB_SHA" -t fleet-api-test -f apps/server/Dockerfile .
       - name: Verify the runtime starts without build tools
         run: |
           container=$(docker run -d -e NODE_ENV=test -e HOST=0.0.0.0 fleet-api-test)
           trap 'docker rm -f "$container" >/dev/null' EXIT
           docker exec "$container" node -e 'const { spawnSync } = require("node:child_process"); if (process.getuid() === 0 || ["npm", "pnpm", "yarn"].some(command => spawnSync(command).error?.code !== "ENOENT")) process.exitCode = 1;'
-          for attempt in $(seq 1 40); do
+          for _ in {1..40}; do
             health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")
             case "$health" in
-              healthy) exit 0 ;;
+              healthy)
+                docker exec "$container" node -e 'fetch("http://127.0.0.1:5570/health/ready").then(r => {
+                  if (!r.ok || r.headers.get("x-app-revision") !== process.argv[1]) process.exitCode = 1;
+                })' "$GITHUB_SHA"
+                exit 0
+                ;;
               starting) sleep 1 ;;
               *) break ;;
             esac
@@ -131,6 +136,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify production probe with fixtures
+        run: node --test scripts/production-smoke.test.mjs
       - name: Run E2E with runner Chrome
         env:
           PLAYWRIGHT_CHROMIUM_CHANNEL: chrome
@@ -181,6 +188,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: APP_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -260,7 +268,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in {1..6}; do
+          for _ in {1..6}; do
             if (
               curl --fail --silent --show-error --max-time 10 --output /dev/null https://fleet-api.perrysmithmoss.com/health/ready
             ); then

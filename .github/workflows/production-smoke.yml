@@ -1,0 +1,140 @@
+name: Production smoke
+on:
+  deployment_status:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Monorepo Pipeline]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  release:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.path == '.github/workflows/pipeline.yaml') ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production' &&
+       github.event.deployment.creator.login == 'vercel[bot]' &&
+       github.event.deployment_status.creator.login == 'vercel[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      checks: read
+      deployments: read
+      statuses: write
+    outputs:
+      context: ${{ steps.select.outputs.context }}
+      sha: ${{ steps.select.outputs.sha }}
+      url: ${{ steps.select.outputs.url }}
+    steps:
+      - name: Identify the current web and API release
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_DEPLOYMENT: ${{ github.event.deployment.id }}
+          EVENT_STATUS: ${{ github.event.deployment_status.id }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          root="repos/$GITHUB_REPOSITORY"
+          web=$(gh api "$root/deployments?environment=Production&per_page=1" --jq '.[0]')
+          api=$(gh api "$root/deployments?environment=VPS%20Production&per_page=1" --jq '.[0]')
+          if [[ -z "$web" || -z "$api" ]]; then exit 0; fi
+          id=$(jq -er '.id' <<< "$web")
+          api_id=$(jq -er '.id' <<< "$api")
+          [[ "$id" =~ ^[1-9][0-9]*$ && "$api_id" =~ ^[1-9][0-9]*$ ]]
+          if ! jq -e --arg sha "$EXPECTED_REVISION" '.environment == "Production" and .creator.login == "vercel[bot]" and .sha == $sha' <<< "$web" >/dev/null ||
+             ! jq -e --arg sha "$EXPECTED_REVISION" '.environment == "VPS Production" and .creator.login == "PerrySmithMoss" and .sha == $sha' <<< "$api" >/dev/null; then
+            exit 0
+          fi
+          web_status=$(gh api "$root/deployments/$id/statuses?per_page=1" --jq '.[0]')
+          api_status=$(gh api "$root/deployments/$api_id/statuses?per_page=1" --jq '.[0]')
+          if [[ -z "$web_status" || -z "$api_status" ]]; then exit 0; fi
+          if ! jq -e '.environment == "Production" and .creator.login == "vercel[bot]" and .state == "success"' <<< "$web_status" >/dev/null ||
+             ! jq -e '.environment == "VPS Production" and .creator.login == "PerrySmithMoss" and .state == "success"' <<< "$api_status" >/dev/null; then
+            exit 0
+          fi
+          status_id=$(jq -er '.id' <<< "$web_status")
+          api_status_id=$(jq -er '.id' <<< "$api_status")
+          [[ "$status_id" =~ ^[1-9][0-9]*$ && "$api_status_id" =~ ^[1-9][0-9]*$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == deployment_status && ( "$EVENT_DEPLOYMENT" != "$id" || "$EVENT_STATUS" != "$status_id" ) ]]; then
+            exit 0
+          fi
+          url=$(jq -er '.environment_url' <<< "$web_status")
+          [[ "$url" =~ ^https://fleet-dashboard-[a-z0-9]+-perrysmithmoss-projects\.vercel\.app$ && "$EXPECTED_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          job_url=$(jq -er '.log_url' <<< "$api_status")
+          run_prefix="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/"
+          [[ "$job_url" == "$run_prefix"* ]]
+          coordinates=${job_url#"$run_prefix"}
+          [[ "$coordinates" =~ ^([1-9][0-9]*)/job/([1-9][0-9]*)$ ]]
+          api_run=${BASH_REMATCH[1]}
+          api_job=${BASH_REMATCH[2]}
+          gh api "$root/actions/runs/$api_run" |
+            jq -e --arg sha "$EXPECTED_REVISION" '
+              .head_sha == $sha and .head_branch == "main" and .path == ".github/workflows/pipeline.yaml" and
+              (.event == "push" or .event == "workflow_dispatch")
+            ' >/dev/null
+          check_url=$(gh api "$root/actions/jobs/$api_job" |
+            jq -er --arg sha "$EXPECTED_REVISION" --argjson run "$api_run" '
+              select(.run_id == $run and .head_sha == $sha and .name == "Deploy API" and
+                .status == "completed" and .conclusion == "success") | .check_run_url
+            ')
+          check_id=${check_url##*/}
+          [[ "$check_id" =~ ^[1-9][0-9]*$ && "$check_url" == "https://api.github.com/$root/check-runs/$check_id" ]]
+          gh api "$root/check-runs/$check_id" |
+            jq -e --argjson deployment "$api_id" '.app.id == 15368 and .deployment.id == $deployment' >/dev/null
+          context="maintenance/production-smoke/$id/$status_id/$api_id/$api_status_id"
+          gh api --method POST "$root/statuses/$EXPECTED_REVISION" \
+            -f context="$context" -f state=pending -f description="Verifying web and API deployment" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+          printf 'context=%s\nsha=%s\nurl=%s\n' "$context" "$EXPECTED_REVISION" "$url" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    needs: release
+    if: needs.release.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify the running web and API release
+        env:
+          DEPLOYMENT: ${{ needs.release.outputs.url }}
+          REVISION: ${{ needs.release.outputs.sha }}
+        run: node scripts/production-smoke.mjs "$DEPLOYMENT" "$REVISION"
+
+  report:
+    needs: [release, smoke]
+    if: ${{ always() && needs.release.result == 'success' && needs.release.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - name: Record the result for this deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTEXT: ${{ needs.release.outputs.context }}
+          REVISION: ${{ needs.release.outputs.sha }}
+          RESULT: ${{ needs.smoke.result }}
+        run: |
+          state=pending
+          case "$RESULT" in success|failure) state="$RESULT" ;; esac
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$REVISION" \
+            -f context="$CONTEXT" -f state="$state" -f description="Public release smoke: $RESULT" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
