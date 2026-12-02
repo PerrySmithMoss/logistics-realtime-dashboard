@@ -56,6 +56,9 @@ RUN pnpm --config.allow-unused-patches=true deploy --filter server --prod --lega
 
 FROM ${RUNTIME_IMAGE} AS runner
 
+ARG APP_REVISION
+ENV APP_REVISION=$APP_REVISION
+
 # Require Alpine's patched zlib from the signed stable repositories.
 # Run the built server without the package installers used by the build.
 RUN apk add --no-cache 'zlib>=1.4-r0' \

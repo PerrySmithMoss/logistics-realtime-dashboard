@@ -1,0 +1,65 @@
+name: Production smoke email
+on:
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: Send one test email to the configured operator inbox
+        required: true
+        default: false
+        type: boolean
+  workflow_run:
+    workflows: [Production smoke]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        inputs.send_test
+      ) ||
+      (
+        github.event_name == 'workflow_run' &&
+        vars.MAINTENANCE_EMAIL_ENABLED == 'true' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.path == '.github/workflows/production-smoke.yml' &&
+        (github.event.workflow_run.event == 'deployment_status' || github.event.workflow_run.event == 'workflow_dispatch' || github.event.workflow_run.event == 'workflow_run') &&
+        (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: maintenance-email
+    permissions:
+      actions: read
+      checks: read
+      deployments: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: PerrySmithMoss/repo-maintenance
+          ref: refs/heads/main
+          token: ${{ secrets.MAINTENANCE_EMAIL_WORKER_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Deliver production smoke email
+        run: node scripts/hosted-smoke-email.ts
+        env:
+          MAINTENANCE_SEND_TEST: ${{ inputs.send_test }}
+          GH_TOKEN: ${{ github.token }}
+          SMOKE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SMOKE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SMOKE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          MAINTENANCE_EMAIL_REDIS_URL: ${{ secrets.MAINTENANCE_EMAIL_REDIS_URL }}
+          MAINTENANCE_EMAIL_REDIS_TOKEN: ${{ secrets.MAINTENANCE_EMAIL_REDIS_TOKEN }}
+          MAINTENANCE_EMAIL_RESEND_KEY: ${{ secrets.MAINTENANCE_EMAIL_RESEND_KEY }}
+          MAINTENANCE_EMAIL_FROM: ${{ secrets.MAINTENANCE_EMAIL_FROM }}
+          MAINTENANCE_EMAIL_TO: ${{ secrets.MAINTENANCE_EMAIL_TO }}
