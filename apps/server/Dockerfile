@@ -59,9 +59,10 @@ FROM ${RUNTIME_IMAGE} AS runner
 ARG APP_REVISION
 ENV APP_REVISION=$APP_REVISION
 
-# Require Alpine's patched zlib from the signed stable repositories.
+# Require the patched runtime libraries from Alpine's signed stable repositories.
 # Run the built server without the package installers used by the build.
-RUN apk add --no-cache 'zlib>=1.4-r0' \
+RUN apk add --no-cache 'busybox>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'zlib>=1.4-r0' \
     && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/yarn /usr/local/bin/yarnpkg
