@@ -83,7 +83,7 @@ jobs:
             ' >/dev/null
           check_url=$(gh api "$root/actions/jobs/$api_job" |
             jq -er --arg sha "$EXPECTED_REVISION" --argjson run "$api_run" '
-              select(.run_id == $run and .head_sha == $sha and .name == "deploy" and
+              select(.run_id == $run and .head_sha == $sha and .name == "Deploy API" and
                 .status == "completed" and .conclusion == "success") | .check_run_url
             ')
           check_id=${check_url##*/}
