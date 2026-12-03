@@ -101,18 +101,7 @@ export class Application {
   private buildExpressApp(container: IAppContainer): Express {
     const expressApp = express();
 
-    expressApp.use(
-      helmet({
-        // handled by reverse proxy (traefik)
-        strictTransportSecurity: false,
-        xFrameOptions: false,
-        xContentTypeOptions: false,
-
-        // app specific
-        contentSecurityPolicy: false,
-        crossOriginEmbedderPolicy: false,
-      }),
-    );
+    expressApp.use(helmet());
 
     expressApp.set("trust proxy", this.config.server.trustProxyHops);
 
