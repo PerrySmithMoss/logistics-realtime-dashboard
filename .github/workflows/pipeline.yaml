@@ -70,8 +70,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - run: docker build --platform linux/amd64 --target runner --build-arg APP_REVISION="$GITHUB_SHA" -t fleet-api-test -f apps/server/Dockerfile .
+      - run: docker build --platform linux/amd64 --target runner --build-arg APP_REVISION="$(git rev-parse HEAD)" -t fleet-api-test -f apps/server/Dockerfile .
       - name: Verify the runtime starts without build tools
         run: |
           container=$(docker run -d -e NODE_ENV=test -e HOST=0.0.0.0 fleet-api-test)
@@ -83,7 +84,7 @@ jobs:
               healthy)
                 docker exec "$container" node -e 'fetch("http://127.0.0.1:5570/health/ready").then(r => {
                   if (!r.ok || r.headers.get("x-app-revision") !== process.argv[1]) process.exitCode = 1;
-                })' "$GITHUB_SHA"
+                })' "$(git rev-parse HEAD)"
                 exit 0
                 ;;
               starting) sleep 1 ;;
@@ -99,6 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -117,33 +119,18 @@ jobs:
   e2e:
     needs: [validate]
     runs-on: ubuntu-latest
-    env:
-      NODE_ENV: test
-      NEXT_PUBLIC_NODE_ENV: test
-      FLEET_API_INTERNAL_KEY: test_internal_key_placeholder
-      SESSION_SIGNING_SECRET: test_session_secret_32_characters_long
-      FLEET_STREAM_SIGNING_SECRET: test_stream_secret_32_characters_long
-      FLEET_API_BASE_URL: http://127.0.0.1:4000
-      NEXT_PUBLIC_FLEET_API_BASE_URL: http://127.0.0.1:4000
+    timeout-minutes: 17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .node-version, cache: "pnpm" }
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Verify production probe with fixtures
-        run: node --test scripts/production-smoke.test.mjs
-      - name: Run E2E with runner Chrome
-        env:
-          PLAYWRIGHT_CHROMIUM_CHANNEL: chrome
+      - run: docker build -f scripts/maintenance.Dockerfile -t fleetly-maintenance-test:rm-0001 scripts
+      - name: Run the worker fixture gate on the exact candidate
         run: |
-          google-chrome --version
-          pnpm turbo run test:e2e --filter=client
+          git archive HEAD | docker run --rm --init -i --cap-drop=ALL --security-opt no-new-privileges \
+            --pids-limit 600 --memory 5g --shm-size 512m -e CI=true fleetly-maintenance-test:rm-0001 \
+            /bin/sh -c 'set -e; test "$(id -u)" -ne 0; cd /tmp; mkdir app; cd app; tar xf -; sh scripts/maintenance-check.sh'
 
   build-and-push-image:
     name: Publish and scan API image
@@ -236,8 +223,15 @@ jobs:
     environment: VPS Production
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
       - name: Release verified image through restricted SSH
         shell: bash
         env:
@@ -264,16 +258,7 @@ jobs:
             -o GlobalKnownHostsFile=/dev/null "fleet-release@$VPS_HOST" \
             "release $RELEASE_DIGEST $RELEASE_REVISION"
 
-      - name: Verify application endpoint
-        shell: bash
-        run: |
-          set -euo pipefail
-          for _ in {1..6}; do
-            if (
-              curl --fail --silent --show-error --max-time 10 --output /dev/null https://fleet-api.perrysmithmoss.com/health/ready
-            ); then
-              exit 0
-            fi
-            sleep 5
-          done
-          exit 1
+      - name: Verify the public API reports the requested release
+        env:
+          RELEASE_REVISION: ${{ inputs.rollback_revision || github.sha }}
+        run: node scripts/verify-api-release.mjs https://fleet-api.perrysmithmoss.com "$RELEASE_REVISION"
