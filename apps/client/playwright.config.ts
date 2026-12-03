@@ -12,6 +12,7 @@ if (fs.existsSync(envPath)) {
 const clientPort = process.env.PLAYWRIGHT_CLIENT_PORT ?? "3000";
 const baseURL = `http://127.0.0.1:${clientPort}`;
 const internalKey = process.env.FLEET_API_INTERNAL_KEY ?? "test-internal-key";
+const builtWeb = process.env.FLEET_TEST_BUILT_WEB === "1";
 
 const testEnv = {
   ...process.env,
@@ -51,15 +52,18 @@ export default defineConfig({
       url: "http://127.0.0.1:4000/health/ready",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: { ...testEnv, CORS_ALLOWED_ORIGINS: baseURL },
+      env: { ...testEnv, NODE_ENV: "test", CORS_ALLOWED_ORIGINS: baseURL },
     },
     {
-      command: "pnpm run dev --hostname 127.0.0.1",
+      command: builtWeb
+        ? "pnpm run start --hostname 127.0.0.1"
+        : "pnpm run dev --hostname 127.0.0.1",
       url: baseURL,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       env: {
         ...testEnv,
+        ...(builtWeb ? { NODE_ENV: "production" } : {}),
         PORT: clientPort,
       },
     },
