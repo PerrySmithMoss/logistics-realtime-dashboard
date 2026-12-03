@@ -9,7 +9,7 @@ export FLEET_STREAM_SIGNING_SECRET=test_stream_signing_secret_32_chars
 export SESSION_SIGNING_SECRET=test_session_signing_secret_32_chars
 
 pnpm install --frozen-lockfile
-node --test security/picomatch.test.mjs scripts/production-smoke.test.mjs
+node --test security/picomatch.test.mjs scripts/production-smoke.test.mjs scripts/verify-api-release.test.mjs
 node security/picomatch.mjs audit pnpm .
 pnpm --filter @fleet/common run build
 pnpm --recursive --workspace-concurrency=1 run lint
