@@ -11,6 +11,10 @@ export SESSION_SIGNING_SECRET=test_session_signing_secret_32_chars
 pnpm install --frozen-lockfile
 node --test security/picomatch.test.mjs scripts/production-smoke.test.mjs
 node security/picomatch.mjs audit pnpm .
-pnpm validate
-pnpm build
+pnpm --filter @fleet/common run build
+pnpm --recursive --workspace-concurrency=1 run lint
+pnpm --recursive --workspace-concurrency=1 run type-check
+pnpm --recursive --workspace-concurrency=1 run test
+pnpm --filter server run build
+pnpm --filter client run build
 FLEET_TEST_BUILT_WEB=1 pnpm --filter client run test:e2e
