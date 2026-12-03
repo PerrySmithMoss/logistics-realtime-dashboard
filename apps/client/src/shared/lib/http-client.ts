@@ -23,7 +23,12 @@ export interface HttpClientConfig {
 const IDEMPOTENT_METHODS = new Set(["GET", "PUT", "DELETE", "HEAD"]);
 
 const resolveUrl = (base: string, path: string, params?: Record<string, string>): string => {
-  const url = path.startsWith("http") ? new URL(path) : new URL(path, base);
+  const baseUrl = new URL(base);
+  const url = new URL(path, baseUrl);
+
+  if (url.origin !== baseUrl.origin) {
+    throw new Error("HTTP request URL must match the configured base URL origin");
+  }
 
   if (params) {
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
