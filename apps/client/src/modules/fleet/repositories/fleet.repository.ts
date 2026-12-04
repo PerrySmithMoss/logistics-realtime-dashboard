@@ -21,9 +21,15 @@ export const fleetRepository = {
       transform: true,
     }),
 
-  getVehicleById: (id: string): Promise<FleetVehicle> =>
-    http.get<FleetVehicle>(`/api/v1/fleet/vehicles/${id}`, {
+  getVehicleById: async (id: string): Promise<FleetVehicle> => {
+    const vehicleId = typeof id === "string" ? id.trim() : "";
+    if (!vehicleId || vehicleId === "." || vehicleId === "..") {
+      throw new Error("Invalid vehicle ID");
+    }
+
+    return http.get<FleetVehicle>(`/api/v1/fleet/vehicles/${encodeURIComponent(vehicleId)}`, {
       label: "Fleet_VehicleById",
       transform: true,
-    }),
+    });
+  },
 };
