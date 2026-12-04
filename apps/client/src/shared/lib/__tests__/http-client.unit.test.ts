@@ -63,11 +63,29 @@ describe("createHttpClient", () => {
       "https://fleet.example.com/api/v1/fleet/snapshot?status=delayed",
       expect.objectContaining({
         method: "GET",
+        redirect: "error",
         headers: expect.objectContaining({
           "X-Internal-Secret": "test-key",
         }),
       }),
     );
+  });
+
+  it("accepts an absolute URL on the configured origin", async () => {
+    const http = createHttpClient({ baseUrl, retries: 0 });
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+
+    await expect(http.get(`${baseUrl}/health`)).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledWith(`${baseUrl}/health`, expect.any(Object));
+  });
+
+  it("rejects a URL for another service before contacting it", () => {
+    const http = createHttpClient({ baseUrl, defaultHeaders: { "X-Internal-Secret": "test-key" } });
+
+    expect(() => http.get("https://other.example.com/health")).toThrow(
+      "HTTP request URL must match the configured base URL origin",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("throws FetchError when an API wrapper reports failure", async () => {
