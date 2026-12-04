@@ -24,7 +24,8 @@ export async function verifyDeployment(profile, deploymentUrl, revision, request
       const response = await fetchOK(origin, path, request);
       assert.ok(response.headers.get("x-app-revision") === revision, "Web serves a different revision");
       assert.ok(response.headers.get("x-app-deployment") === deployment.hostname, "Web serves a different deployment");
-      assert.ok((await response.text()).replace(/<!--[^]*?-->/g, "").includes(marker), path + " did not show the expected app content");
+      const sections = (await response.text()).split(/<!--[\s\S]*?(?:-->|$)/g);
+      assert.ok(sections.some(section => section.includes(marker)), path + " did not show the expected app content");
     }
   }
 

@@ -58,3 +58,21 @@ test("stale API, unavailable API and off-journey web output fail", async () => {
     /expected app content/);
   await assert.rejects(verifyDeployment(profile, "https://example.org", revision, responses()), /Unexpected deployment URL/);
 });
+
+test("ignores markers inside comments and does not join markup across comments", async () => {
+  const marker = profile.pages[0][1];
+  const firstPage = { ...profile, pages: [profile.pages[0]] };
+  const splitAt = Math.floor(marker.length / 2);
+  for (const body of [
+    `<!-- ${marker} -->`,
+    `<!-- ${marker}`,
+    `${marker.slice(0, splitAt)}<!-- omitted -->${marker.slice(splitAt)}`,
+  ]) {
+    await assert.rejects(
+      verifyDeployment(firstPage, deployment, revision, responses({ body })),
+      /expected app content/,
+    );
+  }
+  const before = "<!-- a comment -->";
+  await verifyDeployment(firstPage, deployment, revision, responses({ body: before + marker }));
+});

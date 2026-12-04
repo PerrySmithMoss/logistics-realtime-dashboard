@@ -103,14 +103,8 @@ export class Application {
 
     expressApp.use(
       helmet({
-        // handled by reverse proxy (traefik)
-        strictTransportSecurity: false,
-        xFrameOptions: false,
-        xContentTypeOptions: false,
-
-        // app specific
-        contentSecurityPolicy: false,
-        crossOriginEmbedderPolicy: false,
+        // The production listener is reached through Traefik's HTTPS router.
+        strictTransportSecurity: this.config.server.isProd,
       }),
     );
 

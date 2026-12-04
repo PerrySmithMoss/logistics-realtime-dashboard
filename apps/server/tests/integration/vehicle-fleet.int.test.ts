@@ -6,6 +6,27 @@ describe("Vehicle and Fleet Integration", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    { env: "development", isDev: true, isProd: false, isTest: false },
+    { env: "production", isDev: false, isProd: true, isTest: false },
+  ] as const)("serves security headers appropriate for $env", async (config) => {
+    const harness = await bootstrapIntegrationApp(config);
+
+    try {
+      const response = await harness.requester.get("/health/live").expect(200);
+      expect(response.headers["x-frame-options"]).toBe("SAMEORIGIN");
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+      expect(response.headers["content-security-policy"]).toContain("default-src");
+      if (config.isProd) {
+        expect(response.headers["strict-transport-security"]).toMatch(/^max-age=[1-9]\d*/);
+      } else {
+        expect(response.headers["strict-transport-security"]).toBeUndefined();
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
   it("updates vehicle state through HTTP and reflects the change in the fleet snapshot", async () => {
     const harness = await bootstrapIntegrationApp();
 
