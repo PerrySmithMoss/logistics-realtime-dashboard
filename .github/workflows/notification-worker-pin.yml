@@ -1,0 +1,37 @@
+name: Notification worker pin
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/production-smoke-email.yml
+      - .github/workflows/notification-worker-pin.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check notification worker pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require a full worker commit SHA
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const file = '.github/workflows/production-smoke-email.yml';
+          const workflow = JSON.parse(execFileSync('yq', ['-o=json', file], { encoding: 'utf8' }));
+          const workerSteps = (workflow.jobs?.notify?.steps ?? []).filter(step =>
+            step.with?.repository?.toLowerCase() === 'perrysmithmoss/repo-maintenance'
+          );
+          const [checkout] = workerSteps;
+          const ref = checkout?.with?.ref;
+          if (workerSteps.length !== 1 || !checkout.uses?.startsWith('actions/checkout@') ||
+              typeof ref !== 'string' || !/^[0-9a-f]{40}$/i.test(ref)) {
+            console.error('The notification job must check out repo-maintenance at one full commit SHA.');
+            process.exitCode = 1;
+          }
+          NODE
